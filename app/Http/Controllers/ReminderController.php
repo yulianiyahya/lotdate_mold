@@ -12,8 +12,10 @@ class ReminderController extends Controller
     {
         $this->guard();
 
+        // Mold runout tidak ditampilkan di daftar reminder.
         $molds = Mold::with('pic')
             ->where('is_active', true)
+            ->where('kondisi', 'aktif')
             ->get()
             ->filter(fn (Mold $m) => $m->status !== 'normal')
             ->sortBy('next_due_date');
@@ -46,6 +48,6 @@ class ReminderController extends Controller
 
     private function guard(): void
     {
-        abort_unless(auth()->user()->role === 'Atasan', 403);
+        abort_unless(auth()->user()?->role === 'Atasan', 403);
     }
 }

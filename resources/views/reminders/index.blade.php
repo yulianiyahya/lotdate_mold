@@ -4,7 +4,7 @@
 
 @section('content')
     <h1 class="title">Reminder Email</h1>
-    <p class="subtitle">Mold berstatus Warning atau Expired. Reminder otomatis dikirim setiap hari pukul 07:00, satu kali per siklus.</p>
+    <p class="subtitle">Mold berstatus Warning atau Expired. Reminder otomatis dikirim begitu mold masuk status Warning, satu kali per siklus.</p>
 
     @if (session('success'))
         <div class="alert alert-success">{!! nl2br(e(session('success'))) !!}</div>
@@ -33,7 +33,7 @@
             <tbody>
                 @forelse ($molds as $m)
                     <tr style="border-top:1px solid #e2e6ec;">
-                        <td style="padding:12px 16px;"><b>{{ $m->part_number }}</b><div class="hint">{{ $m->part_name ?? '-' }}</div></td>
+                        <td style="padding:12px 16px;"><b>{{ $m->part_name }}</b><div class="hint">{{ implode(', ', $m->part_no_list) ?: '-' }}</div></td>
                         <td style="padding:12px 16px;">{{ $m->pic->name ?? '-' }}</td>
                         <td style="padding:12px 16px;">{{ $m->next_due_date->format('d/m/Y') }}</td>
                         <td style="padding:12px 16px;">{{ $m->status_label }}</td>
@@ -55,7 +55,7 @@
     </div>
 
     {{-- Penerima Reminder disembunyikan sementara. Hapus tanda komentar untuk menampilkan lagi. --}}
-    {{-- @include('reminders._recipients') --}}
+    @include('reminders._recipients')
 
     @include('reminders._send_dialog')
 @endsection

@@ -74,6 +74,33 @@
             background: #dc2626; border-color: #dc2626; color: #fff;
         }
         .confirm-actions .confirm-danger:hover { background: #b91c1c; border-color: #b91c1c; }
+
+        /* ===== Kondisi (aktif / runout) ===== */
+        .table .col-kondisi { min-width: 190px; }
+        .table .col-kondisi form { margin: 0; }
+        .kondisi-select {
+            padding: 6px 28px 6px 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600;
+            border: 1px solid #d5d9e0; background: #fff; cursor: pointer;
+        }
+        .kondisi-select.kondisi-aktif  { border-color: #86efac; background-color: #f0fdf4; color: #15803d; }
+        .kondisi-select.kondisi-runout { border-color: #fca5a5; background-color: #fef2f2; color: #b91c1c; }
+        .runout-info { margin-top: 6px; font-size: 12px; color: #64748b; line-height: 1.4; }
+        .runout-info small { display: block; color: #94a3b8; }
+        tr.row-runout td { background: #fafafa; }
+        tr.row-runout td.code,
+        tr.row-runout td.col-partno { color: #64748b; }
+
+        .confirm-icon.is-amber { background: #fef3c7; color: #b45309; }
+        .confirm-icon.is-green { background: #dcfce7; color: #15803d; }
+        .confirm-fields { text-align: left; margin-top: 16px; }
+        .confirm-fields label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+        .confirm-fields select, .confirm-fields textarea {
+            width: 100%; padding: 10px 12px; border: 1px solid #d5d9e0; border-radius: 10px; font: inherit; font-size: 14px;
+        }
+        .confirm-fields textarea { min-height: 64px; resize: vertical; margin-top: 10px; }
+        .confirm-fields .field-error { color: #c0001a; font-size: 12px; margin-top: 6px; display: none; }
+        .confirm-actions .confirm-primary { background: #e8001c; border-color: #e8001c; color: #fff; }
+        .confirm-actions .confirm-primary:hover { background: #c0001a; border-color: #c0001a; }
     </style>
 
     <div class="page-head">
@@ -87,6 +114,7 @@
             </div>
         </div>
         <div class="head-actions">
+            <a href="{{ route('molds.print', request()->query()) }}" target="_blank" class="btn btn-outline">Print Preview</a>
             <a href="{{ route('molds.export', request()->query()) }}" class="btn btn-outline">Unduh Excel</a>
             @if (auth()->user()->isPic())
                 <a href="{{ route('molds.import.create') }}" class="btn btn-outline">Impor Excel</a>
@@ -120,6 +148,14 @@
                     <option value="{{ $val }}" {{ request('status') === $val ? 'selected' : '' }}>{{ $label }}</option>
                 @endforeach
             </select>
+
+            @unless (auth()->user()->isPic())
+                <select name="kondisi" onchange="this.form.submit()">
+                    <option value="">Semua kondisi</option>
+                    <option value="aktif"  {{ request('kondisi') === 'aktif'  ? 'selected' : '' }}>Aktif</option>
+                    <option value="runout" {{ request('kondisi') === 'runout' ? 'selected' : '' }}>Runout</option>
+                </select>
+            @endunless
         </form>
 
         <div class="table-wrap" style="overflow-x:auto;">
@@ -141,6 +177,9 @@
                         <th class="nowrap">Jatuh tempo</th>
                         <th class="nowrap">Sisa waktu</th>
                         <th>Status</th>
+                        @unless (auth()->user()->isPic())
+                            <th class="col-kondisi">Kondisi</th>
+                        @endunless
                         @if (auth()->user()->isPic())
                             <th class="col-aksi">Aksi</th>
                         @endif
@@ -151,7 +190,7 @@
                         @php
                             $days = (int) now()->startOfDay()->diffInDays($mold->next_due_date, false);
                         @endphp
-                        <tr>
+                        <tr class="{{ $mold->is_runout ? 'row-runout' : '' }}">
                             <td class="code col-name">{{ $mold->part_name }}</td>
                             <td class="col-partno">
                                 @forelse ($mold->part_no_list as $no)
@@ -185,6 +224,35 @@
                                 @endif
                             </td>
                             <td><span class="badge badge-{{ $mold->status }}">{{ $mold->status_label }}</span></td>
+                            @unless (auth()->user()->isPic())
+                                <td class="col-kondisi">
+                                    <form method="POST" action="{{ route('molds.condition', $mold) }}"
+                                          class="js-kondisi-form"
+                                          data-name="{{ $mold->part_name }}"
+                                          data-current="{{ $mold->kondisi }}">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input type="hidden" name="runout_reason" value="">
+                                        <input type="hidden" name="runout_note" value="">
+                                        <select name="kondisi" class="kondisi-select kondisi-{{ $mold->kondisi }}">
+                                            <option value="aktif"  {{ $mold->kondisi === 'aktif'  ? 'selected' : '' }}>Aktif</option>
+                                            <option value="runout" {{ $mold->kondisi === 'runout' ? 'selected' : '' }}>Runout</option>
+                                        </select>
+                                    </form>
+
+                                    @if ($mold->is_runout)
+                                        <div class="runout-info">
+                                            {{ $mold->runout_reason_label }}
+                                            @if ($mold->runout_note)
+                                                <small>{{ $mold->runout_note }}</small>
+                                            @endif
+                                            @if ($mold->runout_at)
+                                                <small>sejak {{ $mold->runout_at->format('d/m/Y') }}</small>
+                                            @endif
+                                        </div>
+                                    @endif
+                                </td>
+                            @endunless
                             @if (auth()->user()->isPic())
                                 <td class="col-aksi">
                                     <div class="actions">
@@ -202,7 +270,7 @@
                             @endif
                         </tr>
                     @empty
-                        <tr><td colspan="{{ auth()->user()->isPic() ? 16 : 15 }}" class="empty">Belum ada mold yang sesuai.</td></tr>
+                        <tr><td colspan="16" class="empty">Belum ada mold yang sesuai.</td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -276,4 +344,116 @@
             })();
         </script>
     @endif
+
+    @unless (auth()->user()->isPic())
+        <dialog id="kondisiDialog" class="confirm-dialog" aria-labelledby="kondisiTitle">
+            <div class="confirm-body">
+                <div class="confirm-icon is-amber" id="kondisiIcon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <path d="M12 7v6M12 16.5v.5"/>
+                    </svg>
+                </div>
+                <h2 class="confirm-title" id="kondisiTitle">Apakah mold ini sudah runout?</h2>
+                <p class="confirm-text" id="kondisiText"></p>
+                <span class="confirm-name" id="kondisiName"></span>
+
+                <div class="confirm-fields" id="kondisiFields">
+                    <label for="kondisiReason">Alasan runout</label>
+                    <select id="kondisiReason">
+                        <option value="">Pilih alasan...</option>
+                        @foreach (\App\Models\Mold::RUNOUT_REASONS as $val => $label)
+                            <option value="{{ $val }}">{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <div class="field-error" id="kondisiError">Pilih alasan runout dulu.</div>
+                    <textarea id="kondisiNote" maxlength="255" placeholder="Catatan (opsional)"></textarea>
+                </div>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" id="kondisiCancel">Batal</button>
+                <button type="button" id="kondisiOk" class="confirm-primary">Ya, runout</button>
+            </div>
+        </dialog>
+
+        <script>
+            (function () {
+                const dialog  = document.getElementById('kondisiDialog');
+                const title   = document.getElementById('kondisiTitle');
+                const text    = document.getElementById('kondisiText');
+                const nameEl  = document.getElementById('kondisiName');
+                const icon    = document.getElementById('kondisiIcon');
+                const fields  = document.getElementById('kondisiFields');
+                const reason  = document.getElementById('kondisiReason');
+                const note    = document.getElementById('kondisiNote');
+                const error   = document.getElementById('kondisiError');
+                const okBtn   = document.getElementById('kondisiOk');
+                const cancel  = document.getElementById('kondisiCancel');
+
+                let pendingForm = null;
+                let target = null;
+
+                document.querySelectorAll('.js-kondisi-form').forEach(function (form) {
+                    const select = form.querySelector('select[name="kondisi"]');
+
+                    select.addEventListener('change', function () {
+                        target = select.value;
+                        // Kembalikan tampilan dulu; baru berubah setelah dikonfirmasi
+                        select.value = form.dataset.current;
+
+                        pendingForm = form;
+                        nameEl.textContent = form.dataset.name;
+                        reason.value = '';
+                        note.value = '';
+                        error.style.display = 'none';
+
+                        if (target === 'runout') {
+                            title.textContent = 'Apakah mold ini sudah runout?';
+                            text.textContent  = 'Pilih alasan runout. Kondisi ini bisa dikembalikan ke aktif kapan saja.';
+                            icon.className    = 'confirm-icon is-amber';
+                            fields.style.display = '';
+                            okBtn.textContent = 'Ya, runout';
+                        } else {
+                            title.textContent = 'Kembalikan mold ke aktif?';
+                            text.textContent  = 'Data alasan runout sebelumnya akan dihapus.';
+                            icon.className    = 'confirm-icon is-green';
+                            fields.style.display = 'none';
+                            okBtn.textContent = 'Ya, aktifkan';
+                        }
+
+                        okBtn.disabled = false;
+                        dialog.showModal();
+                    });
+                });
+
+                okBtn.addEventListener('click', function () {
+                    if (!pendingForm) return;
+
+                    if (target === 'runout' && !reason.value) {
+                        error.style.display = 'block';
+                        return;
+                    }
+
+                    pendingForm.querySelector('select[name="kondisi"]').value = target;
+                    pendingForm.querySelector('input[name="runout_reason"]').value = target === 'runout' ? reason.value : '';
+                    pendingForm.querySelector('input[name="runout_note"]').value   = target === 'runout' ? note.value : '';
+
+                    okBtn.disabled = true;
+                    okBtn.textContent = 'Menyimpan...';
+                    pendingForm.submit();
+                });
+
+                cancel.addEventListener('click', function () { dialog.close(); });
+
+                dialog.addEventListener('click', function (e) {
+                    const r = dialog.getBoundingClientRect();
+                    const inside = e.clientX >= r.left && e.clientX <= r.right &&
+                                   e.clientY >= r.top  && e.clientY <= r.bottom;
+                    if (!inside) dialog.close();
+                });
+
+                dialog.addEventListener('close', function () { pendingForm = null; target = null; });
+            })();
+        </script>
+    @endunless
 @endsection

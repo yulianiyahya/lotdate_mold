@@ -13,6 +13,16 @@ class Mold extends Model
 
     public const UNITS = ['Day' => 'Hari', 'Month' => 'Bulan', 'Year' => 'Tahun'];
 
+    public const KONDISI = ['aktif' => 'Aktif', 'runout' => 'Runout'];
+
+    public const RUNOUT_REASONS = [
+        'habis_umur'    => 'Habis umur pakai',
+        'rusak'         => 'Rusak / tidak layak pakai',
+        'diganti'       => 'Diganti mold baru',
+        'stop_produksi' => 'Produksi dihentikan',
+        'lainnya'       => 'Lainnya',
+    ];
+
     protected $fillable = [
         'part_name', 'part_no', 'category', 'spec', 'type', 'location',
         'location_yearly_expired',
@@ -21,12 +31,14 @@ class Mold extends Model
         'lead_time_value', 'lead_time_unit',
         'last_replaced_date', 'next_due_date',
         'reminder_sent_at', 'is_active',
+        'kondisi', 'runout_reason', 'runout_note', 'runout_at', 'runout_by',
     ];
 
     protected $casts = [
         'last_replaced_date' => 'date',
         'next_due_date'      => 'date',
         'reminder_sent_at'   => 'datetime',
+        'runout_at'          => 'datetime',
         'is_active'          => 'boolean',
         'kebutuhan'          => 'integer',
     ];
@@ -39,6 +51,16 @@ class Mold extends Model
     public function replacements(): HasMany
     {
         return $this->hasMany(ReplacementHistory::class, 'mold_id');
+    }
+
+    public function getIsRunoutAttribute(): bool
+    {
+        return $this->kondisi === 'runout';
+    }
+
+    public function getRunoutReasonLabelAttribute(): ?string
+    {
+        return $this->runout_reason ? (self::RUNOUT_REASONS[$this->runout_reason] ?? $this->runout_reason) : null;
     }
 
     /**
@@ -104,6 +126,45 @@ class Mold extends Model
     public function getPartNoListAttribute(): array
     {
         return array_values(array_filter(array_map('trim', preg_split('/[,;\n]+/', (string) $this->part_no))));
+    }
+
+    /**
+     * Cari mold aktif yang memakai salah satu part no dari $partNo.
+     *
+     * part_no bisa berisi beberapa nomor (dipisah koma), jadi dicek per nomor.
+     * Tidak peka huruf besar/kecil. Kosong atau "-" dianggap tidak ada.
+     */
+    public static function findActiveByPartNo(?string $partNo, ?int $ignoreId = null): ?self
+    {
+        $numbers = collect(preg_split('/[,;\r\n]+/', (string) $partNo))
+            ->map(fn ($p) => mb_strtolower(trim($p)))
+            ->filter(fn ($p) => $p !== '' && $p !== '-')
+            ->unique()
+            ->values();
+
+        if ($numbers->isEmpty()) {
+            return null;
+        }
+
+        $candidates = static::where('is_active', true)
+            ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->where(function ($q) use ($numbers) {
+                foreach ($numbers as $n) {
+                    $q->orWhere('part_no', 'like', '%' . $n . '%');
+                }
+            })
+            ->get();
+
+        // LIKE hanya penyaring kasar; pastikan nomornya benar-benar sama persis
+        foreach ($candidates as $c) {
+            $existing = array_map('mb_strtolower', $c->part_no_list);
+
+            if ($numbers->intersect($existing)->isNotEmpty()) {
+                return $c;
+            }
+        }
+
+        return null;
     }
 
     /** Ekspresi SQL tanggal mulai warning, untuk filter status di query. */
