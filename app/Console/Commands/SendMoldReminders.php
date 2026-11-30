@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Mail\MoldReminderMail;
 use App\Models\Mold;
 use App\Models\ReminderEmail;
+use App\Models\ReminderLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
 
@@ -16,8 +17,10 @@ class SendMoldReminders extends Command
 
     public function handle(): int
     {
+        // Mold yang sudah runout tidak perlu diingatkan lagi.
         $molds = Mold::with('pic')
             ->where('is_active', true)
+            ->where('kondisi', 'aktif')
             ->whereNull('reminder_sent_at')
             ->get()
             ->filter(fn (Mold $m) => $m->status !== 'normal')
@@ -45,6 +48,22 @@ class SendMoldReminders extends Command
                     ->send(new MoldReminderMail($molds, $recipient->name));
 
                 $success[] = $recipient->email;
+
+                // Catat riwayat kirim per mold per penerima.
+                // Dipisah try/catch agar gagal mencatat log tidak dianggap gagal kirim email.
+                try {
+                    foreach ($molds as $m) {
+                        ReminderLog::create([
+                            'mold_id'  => $m->id,
+                            'email'    => $recipient->email,
+                            'due_date' => $m->next_due_date,
+                            'sent_at'  => now(),
+                        ]);
+                    }
+                } catch (\Throwable $logError) {
+                    $this->warn('Email terkirim ke ' . $recipient->email
+                        . ', tapi gagal mencatat log: ' . $logError->getMessage());
+                }
             } catch (\Throwable $e) {
                 $failed[] = $recipient->email . ' (' . $e->getMessage() . ')';
             }

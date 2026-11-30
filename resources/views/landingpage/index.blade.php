@@ -41,25 +41,50 @@
                 </div>
             </div>
 
+            {{-- Data aktual dari LandingController (sama dengan dashboard) --}}
             <div class="mon">
-                <div class="mon-head"><b>Monitoring Mold</b><span>13/10/2026</span></div>
+                <div class="mon-head"><b>Monitoring Mold</b><span>{{ now()->format('d/m/Y') }}</span></div>
                 <div class="mon-sum">
-                    <div class="sum n"><small>NORMAL</small><b>128</b></div>
-                    <div class="sum w"><small>WARNING</small><b>14</b></div>
-                    <div class="sum e"><small>EXPIRED</small><b>5</b></div>
+                    <div class="sum n"><small>NORMAL</small><b>{{ $counts['normal'] }}</b></div>
+                    <div class="sum w"><small>WARNING</small><b>{{ $counts['warning'] }}</b></div>
+                    <div class="sum e"><small>EXPIRED</small><b>{{ $counts['expired'] }}</b></div>
                 </div>
                 <div class="mon-row th"><span>KODE MOLD</span><span>JATUH TEMPO</span><span>SISA UMUR</span><span>STATUS</span></div>
-                <div class="mon-row"><b>MLD-017</b><span>28/09/2026</span><div class="bar"><i style="width:100%;background:#dc2626"></i></div><span class="pill e">Expired</span></div>
-                <div class="mon-row"><b>MLD-042</b><span>02/11/2026</span><div class="bar"><i style="width:70%;background:#f59e0b"></i></div><span class="pill w">Warning</span></div>
-                <div class="mon-row"><b>MLD-105</b><span>15/03/2027</span><div class="bar"><i style="width:28%;background:#10b981"></i></div><span class="pill n">Normal</span></div>
-                <div class="mon-row"><b>MLD-088</b><span>20/06/2027</span><div class="bar"><i style="width:18%;background:#10b981"></i></div><span class="pill n">Normal</span></div>
 
-                <div class="toast">
-                    <span class="dot">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
-                    </span>
-                    <div><b>Reminder terkirim ke PE</b><small>MLD-042 masuk lead time</small></div>
-                </div>
+                @forelse ($preview as $mold)
+                    @php
+                        $cls   = ['expired' => 'e', 'warning' => 'w', 'normal' => 'n'][$mold->status] ?? 'n';
+                        $color = ['expired' => '#dc2626', 'warning' => '#f59e0b', 'normal' => '#10b981'][$mold->status] ?? '#10b981';
+
+                        // Persentase umur terpakai: dari tanggal ganti terakhir sampai jatuh tempo
+                        if ($mold->status === 'expired') {
+                            $pct = 100;
+                        } elseif ($mold->last_replaced_date && $mold->next_due_date->gt($mold->last_replaced_date)) {
+                            $total   = $mold->last_replaced_date->diffInDays($mold->next_due_date);
+                            $elapsed = $mold->last_replaced_date->diffInDays(now()->startOfDay());
+                            $pct     = (int) max(0, min(100, round($elapsed / max($total, 1) * 100)));
+                        } else {
+                            $pct = $mold->status === 'warning' ? 80 : 30;
+                        }
+                    @endphp
+                    <div class="mon-row">
+                        <b>{{ $mold->part_name }}</b>
+                        <span>{{ $mold->next_due_date->format('d/m/Y') }}</span>
+                        <div class="bar"><i style="width:{{ $pct }}%;background:{{ $color }}"></i></div>
+                        <span class="pill {{ $cls }}">{{ $mold->status_label }}</span>
+                    </div>
+                @empty
+                    <div class="mon-row"><span>Belum ada mold yang dipantau.</span></div>
+                @endforelse
+
+                @if ($firstWarning)
+                    <div class="toast">
+                        <span class="dot">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+                        </span>
+                        <div><b>Reminder terkirim ke PE</b><small>{{ $firstWarning->part_name }} masuk lead time</small></div>
+                    </div>
+                @endif
             </div>
         </div>
     </div>

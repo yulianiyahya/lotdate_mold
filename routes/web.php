@@ -14,11 +14,11 @@ use App\Http\Controllers\MoldExportController;
 use App\Http\Controllers\MoldImportController;
 use App\Http\Controllers\HistoryExportController;
 use App\Http\Controllers\AtasanController;
+use App\Http\Controllers\LandingController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return auth()->check() ? redirect()->route('dashboard') : view('landingpage.index');
-})->name('landing');
+// Landing page: data monitoring diambil aktual dari database lewat LandingController
+Route::get('/', [LandingController::class, 'index'])->name('landing');
 
 // Alias supaya /landingpage tidak 404
 Route::redirect('/landingpage', '/');
@@ -48,12 +48,18 @@ Route::middleware('auth')->group(function () {
 
     Route::get('molds/export', MoldExportController::class)->name('molds.export');
 
+    // Print preview daftar mold (harus di atas Route::resource('molds'))
+    Route::get('molds/print', [MoldController::class, 'print'])->name('molds.print');
+
     // Impor mold dari Excel (harus di atas Route::resource('molds'))
     Route::get('molds/import', [MoldImportController::class, 'create'])->name('molds.import.create');
     Route::post('molds/import', [MoldImportController::class, 'store'])->name('molds.import.store');
     Route::get('molds/import/template', [MoldImportController::class, 'template'])->name('molds.import.template');
 
     Route::resource('molds', MoldController::class)->except('show');
+
+    // Atasan: tandai mold aktif / runout (dicek di controller)
+    Route::patch('molds/{mold}/kondisi', [MoldController::class, 'updateCondition'])->name('molds.condition');
 
     Route::get('molds/{mold}/penggantian/baru', [ReplacementController::class, 'create'])->name('replacements.create');
     Route::post('molds/{mold}/penggantian', [ReplacementController::class, 'store'])->name('replacements.store');

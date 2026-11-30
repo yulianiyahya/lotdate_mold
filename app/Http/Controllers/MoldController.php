@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\MoldsExport;
 use App\Models\Mold;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class MoldController extends Controller
@@ -25,6 +28,10 @@ class MoldController extends Controller
 
         if ($request->filled('kategori')) {
             $query->where('category', $request->kategori);
+        }
+
+        if (in_array($request->kondisi, ['aktif', 'runout'], true)) {
+            $query->where('kondisi', $request->kondisi);
         }
 
         $today = Carbon::today()->toDateString();
@@ -50,6 +57,35 @@ class MoldController extends Controller
         ]);
     }
 
+    /**
+     * Print preview: semua mold sesuai filter aktif (tanpa paginasi).
+     * Memakai query yang sama dengan export Excel supaya hasilnya konsisten.
+     */
+    public function print(Request $request)
+    {
+        $molds = (new MoldsExport(
+            $request->query('q'),
+            $request->query('kategori'),
+            $request->query('status')
+        ))->collection();
+
+        $filters = collect([
+            $request->filled('q')        ? 'Pencarian: "' . $request->q . '"' : null,
+            $request->filled('kategori') ? 'Kategori: ' . $request->kategori : null,
+            $request->filled('status')   ? 'Status: ' . ucfirst($request->status) : null,
+        ])->filter()->implode(', ');
+
+        return view('molds.print', [
+            'molds'   => $molds,
+            'filters' => $filters ?: 'Semua mold aktif',
+            'counts'  => [
+                'expired' => $molds->where('status', 'expired')->count(),
+                'warning' => $molds->where('status', 'warning')->count(),
+                'normal'  => $molds->where('status', 'normal')->count(),
+            ],
+        ]);
+    }
+
     public function create()
     {
         $this->authorizePic();
@@ -67,11 +103,13 @@ class MoldController extends Controller
 
         $data = $request->validate($this->rules(), $this->messages(), $this->attributes());
 
-        Mold::create($data + [
+        $mold = Mold::create($data + [
             'next_due_date' => Mold::calculateDueDate($data['last_replaced_date'], (int) $data['frequency_value'], $data['frequency_unit']),
             'pic_id'        => auth()->id(),
             'is_active'     => true,
         ]);
+
+        $this->triggerReminder($mold);
 
         return redirect()->route('molds.index')->with('success', 'Mold berhasil ditambahkan.');
     }
@@ -92,11 +130,19 @@ class MoldController extends Controller
     {
         $this->authorizePic();
 
-        $data = $request->validate($this->rules(), $this->messages(), $this->attributes());
+        $data = $request->validate($this->rules($mold), $this->messages(), $this->attributes());
 
-        $mold->update($data + [
-            'next_due_date' => Mold::calculateDueDate($data['last_replaced_date'], (int) $data['frequency_value'], $data['frequency_unit']),
-        ]);
+        $newDue  = Mold::calculateDueDate($data['last_replaced_date'], (int) $data['frequency_value'], $data['frequency_unit']);
+        $payload = $data + ['next_due_date' => $newDue];
+
+        // Jatuh tempo berubah = siklus baru, jadi reminder boleh dikirim lagi
+        if (! $mold->next_due_date || ! $mold->next_due_date->equalTo($newDue)) {
+            $payload['reminder_sent_at'] = null;
+        }
+
+        $mold->update($payload);
+
+        $this->triggerReminder($mold->refresh());
 
         return redirect()->route('molds.index')->with('success', 'Data mold berhasil diperbarui.');
     }
@@ -111,16 +157,94 @@ class MoldController extends Controller
         return redirect()->route('molds.index')->with('success', 'Mold berhasil dihapus.');
     }
 
+    /**
+     * Atasan mengubah kondisi mold: aktif <-> runout.
+     * Runout wajib disertai alasan; kembali ke aktif menghapus data runout.
+     */
+    public function updateCondition(Request $request, Mold $mold)
+    {
+        abort_if(auth()->user()->isPic(), 403);
+
+        $data = $request->validate([
+            'kondisi'       => ['required', Rule::in(array_keys(Mold::KONDISI))],
+            'runout_reason' => ['required_if:kondisi,runout', 'nullable', Rule::in(array_keys(Mold::RUNOUT_REASONS))],
+            'runout_note'   => ['nullable', 'string', 'max:255'],
+        ], [
+            'runout_reason.required_if' => 'Alasan runout wajib dipilih.',
+            'runout_reason.in'          => 'Alasan runout tidak valid.',
+        ]);
+
+        if ($data['kondisi'] === 'runout') {
+            $mold->update([
+                'kondisi'       => 'runout',
+                'runout_reason' => $data['runout_reason'],
+                'runout_note'   => $data['runout_note'] ?? null,
+                'runout_at'     => now(),
+                'runout_by'     => auth()->id(),
+            ]);
+
+            return back()->with('success', "Mold \"{$mold->part_name}\" ditandai runout.");
+        }
+
+        $mold->update([
+            'kondisi'       => 'aktif',
+            'runout_reason' => null,
+            'runout_note'   => null,
+            'runout_at'     => null,
+            'runout_by'     => null,
+        ]);
+
+        return back()->with('success', "Mold \"{$mold->part_name}\" dikembalikan ke aktif.");
+    }
+
+    private function triggerReminder(Mold $mold): void
+    {
+        if ($mold->status === 'normal' || $mold->reminder_sent_at) {
+            return;
+        }
+
+        try {
+            Artisan::call('reminders:send');
+        } catch (\Throwable $e) {
+            Log::warning('Reminder otomatis gagal: ' . $e->getMessage());
+        }
+    }
+
     private function authorizePic(): void
     {
         abort_unless(auth()->user()->isPic(), 403);
     }
 
-    private function rules(): array
+    /**
+     * @param  Mold|null  $ignore  mold yang sedang diedit (dikecualikan dari cek duplikat)
+     */
+    private function rules(?Mold $ignore = null): array
     {
         return [
-            'part_name'               => ['required', 'string', 'max:150'],
-            'part_no'                 => ['nullable', 'string', 'max:150'],
+            'part_name' => ['required', 'string', 'max:150', function ($attribute, $value, $fail) use ($ignore) {
+                // Nama part boleh sama. Cek nama hanya bila part no dikosongkan,
+                // dan hanya terhadap mold lain yang juga tanpa part no.
+                $partNo = trim((string) request('part_no'));
+
+                if ($partNo !== '' && $partNo !== '-') {
+                    return;
+                }
+
+                $dup = Mold::where('is_active', true)
+                    ->where('part_name', $value)
+                    ->where(fn ($q) => $q->whereNull('part_no')->orWhere('part_no', '')->orWhere('part_no', '-'))
+                    ->when($ignore, fn ($q) => $q->where('id', '!=', $ignore->id))
+                    ->exists();
+
+                if ($dup) {
+                    $fail('Part name sudah ada. Isi part no agar bisa dibedakan.');
+                }
+            }],
+            'part_no' => ['nullable', 'string', 'max:150', function ($attribute, $value, $fail) use ($ignore) {
+                if ($dup = Mold::findActiveByPartNo($value, $ignore?->id)) {
+                    $fail("Part no sudah dipakai oleh mold \"{$dup->part_name}\".");
+                }
+            }],
             'category'                => ['nullable', Rule::in(self::CATEGORIES)],
             'spec'                    => ['nullable', 'string', 'max:150'],
             'type'                    => ['nullable', 'string', 'max:100'],
