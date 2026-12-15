@@ -182,7 +182,7 @@
         {{-- ===================== DAFTAR ===================== --}}
         <div class="card card-flush">
             <div class="toolbar">
-                <input type="text" id="apSearch" placeholder="Cari nama mold, part no, lokasi, atau PIC">
+                <input type="text" id="apSearch" placeholder="Cari no mold, part name, part no, lokasi, atau PIC">
             </div>
 
             <div class="table-wrap" style="overflow-x:auto;">
@@ -190,7 +190,8 @@
                     <thead>
                         <tr>
                             <th>Diajukan</th>
-                            <th>Mold</th>
+                            <th>No Mold</th>
+                            <th>Part name</th>
                             <th>Lokasi penggantian</th>
                             <th>Tanggal penggantian</th>
                             <th>Diajukan oleh</th>
@@ -206,11 +207,12 @@
                                 $mine    = $h->approvals->firstWhere('approver_id', auth()->id());
                                 $blocker = $h->approvals->where('level', '<', $mine->level)->first(fn ($a) => $a->status !== 'approved');
                                 $search  = strtolower(implode(' ', [
-                                    $mold->part_name, implode(' ', $mold->part_no_list), $h->replacement_location, $h->changer->name ?? '',
+                                    $mold->no_mold, $mold->part_name, implode(' ', $mold->part_no_list), $h->replacement_location, $h->changer->name ?? '',
                                 ]));
                             @endphp
                             <tr class="ap-row js-open-detail" data-target="detail-{{ $h->id }}" data-search="{{ $search }}">
                                 <td class="nowrap">{{ $h->created_at?->format('d/m/Y') ?? '-' }}<br><small>{{ $h->created_at?->format('H:i') }} WIB</small></td>
+                                <td class="nowrap">{{ $mold->no_mold ?: '-' }}</td>
                                 <td>
                                     <div class="code">{{ $mold->part_name ?? '-' }}</div>
                                     <small>{{ $mold->category ?? '' }}{{ $mold->type ? ' · ' . $mold->type : '' }}</small>
@@ -273,6 +275,7 @@
                             pada {{ $h->created_at?->format('d/m/Y H:i') ?? '-' }} WIB
                         </div>
                         <div class="ap-chips">
+                            @if ($mold->no_mold) <span class="ap-chip">No Mold: {{ $mold->no_mold }}</span> @endif
                             @if ($mold->category) <span class="ap-chip">{{ $mold->category }}</span> @endif
                             @if ($mold->type) <span class="ap-chip">{{ $mold->type }}</span> @endif
                             @if (count($mold->part_no_list)) <span class="ap-chip">Part no: {{ implode(', ', $mold->part_no_list) }}</span> @endif
@@ -290,9 +293,11 @@
                         <div class="ap-field"><span>Tanggal penggantian</span><b>{{ $h->replacement_date->format('d/m/Y') }}</b></div>
                         <div class="ap-field"><span>Lokasi penggantian</span><b>{{ $h->replacement_location ?: '-' }}</b></div>
                         <div class="ap-field"><span>Frekuensi</span><b>Setiap {{ $h->frequency_value }} {{ $unitLabel }}</b></div>
-                        <div class="ap-field"><span>Lokasi mold saat ini</span><b>{{ $mold->location ?: '-' }}</b></div>
-                        <div class="ap-field"><span>Supplier</span><b>{{ $mold->supplier ?: '-' }}</b></div>
+                        <div class="ap-field"><span>Spec</span><b>{{ $mold->spec ?: '-' }}</b></div>
+                        <div class="ap-field"><span>Lokasi</span><b>{{ $mold->location ?: '-' }}</b></div>
+                        <div class="ap-field"><span>Lokasi per tahun expired</span><b>{{ $mold->location_yearly_expired ?: '-' }}</b></div>
                         <div class="ap-field"><span>Kebutuhan</span><b>{{ $mold->kebutuhan !== null ? $mold->kebutuhan . ' pcs' : '-' }}</b></div>
+                        <div class="ap-field"><span>Supplier</span><b>{{ $mold->supplier ?: '-' }}</b></div>
                         <div class="ap-field"><span>Lead time</span><b>{{ $mold->lead_time_label }}</b></div>
                         <div class="ap-field"><span>Penggantian terakhir (sebelumnya)</span><b>{{ $mold->last_replaced_date?->format('d/m/Y') ?? '-' }}</b></div>
                     </div>
@@ -564,4 +569,4 @@
             backdropClose(zoomDialog);
         })();
     </script>
-@endsection 
+@endsection

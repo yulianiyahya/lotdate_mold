@@ -4,17 +4,22 @@
 
 @section('content')
     <style>
-        .table-wrap .table { min-width: 2240px; }
+        .table-wrap .table { min-width: 3250px; }
 
-        .table .col-name    { min-width: 240px; }
-        .table .col-partno  { min-width: 170px; }
-        .table .col-spec    { min-width: 170px; }
-        .table .col-type    { min-width: 170px; }
-        .table .col-locexp  { min-width: 170px; }
-        .table .col-supplier{ min-width: 180px; }
-        .table .col-aksi    { min-width: 170px; }
+        .table .col-nomold   { min-width: 110px; }
+        .table .col-name     { min-width: 240px; }
+        .table .col-partno   { min-width: 170px; }
+        .table .col-customer { min-width: 130px; }
+        .table .col-project  { min-width: 120px; }
+        .table .col-tag      { min-width: 130px; }
+        .table .col-spec     { min-width: 170px; }
+        .table .col-type     { min-width: 170px; }
+        .table .col-locexp   { min-width: 170px; }
+        .table .col-supplier { min-width: 180px; }
+        .table .col-aksi     { min-width: 170px; }
 
         .table .nowrap { white-space: nowrap; }
+        .table .center { text-align: center; }
 
         .table .actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
         .table .actions form { display: block; margin: 0; }
@@ -88,6 +93,7 @@
         .runout-info small { display: block; color: #94a3b8; }
         tr.row-runout td { background: #fafafa; }
         tr.row-runout td.code,
+        tr.row-runout td.col-nomold,
         tr.row-runout td.col-partno { color: #64748b; }
 
         .confirm-icon.is-amber { background: #fef3c7; color: #b45309; }
@@ -133,7 +139,7 @@
 
     <div class="card card-flush">
         <form method="GET" action="{{ route('molds.index') }}" class="toolbar">
-            <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari part name / part no">
+            <input type="text" name="q" value="{{ request('q') }}" placeholder="Cari no mold / part name / part no / customer / project">
 
             <select name="kategori" onchange="this.form.submit()">
                 <option value="">Semua kategori</option>
@@ -161,19 +167,27 @@
         <div class="table-wrap" style="overflow-x:auto;">
             <table class="table">
                 <thead>
+                    {{-- Urutan kolom sama dengan Excel (kecuali kolom No) --}}
                     <tr>
+                        <th class="col-nomold nowrap">No Mold</th>
                         <th class="col-name">Part name</th>
                         <th class="col-partno">Part no</th>
+                        <th class="col-customer">Customer</th>
+                        <th class="col-project">Project</th>
                         <th>Kategori</th>
+                        <th class="col-tag">Name Tag KMI</th>
                         <th class="col-spec">Spec</th>
                         <th class="col-type">Tipe</th>
                         <th class="nowrap">Lokasi</th>
                         <th class="col-locexp">Lokasi per tahun expired</th>
-                        <th class="nowrap">Kebutuhan</th>
+                        <th class="nowrap">Kebutuhan (pcs)</th>
                         <th class="col-supplier">Supplier</th>
-                        <th class="nowrap">Frekuensi</th>
-                        <th class="nowrap">Lead time</th>
                         <th>Penggantian terakhir</th>
+                        <th class="nowrap">Frekuensi penggantian</th>
+                        <th class="nowrap">Satuan frekuensi</th>
+                        <th class="nowrap">Lead time (mulai warning)</th>
+                        <th class="nowrap">Satuan lead time</th>
+                        {{-- Kolom tambahan yang dihitung sistem --}}
                         <th class="nowrap">Jatuh tempo</th>
                         <th class="nowrap">Sisa waktu</th>
                         <th>Status</th>
@@ -191,6 +205,7 @@
                             $days = (int) now()->startOfDay()->diffInDays($mold->next_due_date, false);
                         @endphp
                         <tr class="{{ $mold->is_runout ? 'row-runout' : '' }}">
+                            <td class="col-nomold nowrap">{{ $mold->no_mold ?: '-' }}</td>
                             <td class="code col-name">{{ $mold->part_name }}</td>
                             <td class="col-partno">
                                 @forelse ($mold->part_no_list as $no)
@@ -199,6 +214,8 @@
                                     -
                                 @endforelse
                             </td>
+                            <td class="col-customer">{{ $mold->customer ?: '-' }}</td>
+                            <td class="col-project">{{ $mold->project ?: '-' }}</td>
                             <td>
                                 @if ($mold->category)
                                     <span class="pill">{{ $mold->category }}</span>
@@ -206,15 +223,18 @@
                                     -
                                 @endif
                             </td>
+                            <td class="col-tag">{{ $mold->name_tag_kmi ?: '-' }}</td>
                             <td class="col-spec">{{ $mold->spec ?: '-' }}</td>
                             <td class="col-type">{{ $mold->type ?: '-' }}</td>
                             <td class="nowrap">{{ $mold->location ?: '-' }}</td>
                             <td class="col-locexp">{{ $mold->location_yearly_expired ?: '-' }}</td>
-                            <td class="nowrap">{{ $mold->kebutuhan !== null ? $mold->kebutuhan . ' pcs' : '-' }}</td>
+                            <td class="nowrap center">{{ $mold->kebutuhan !== null ? $mold->kebutuhan : '-' }}</td>
                             <td class="col-supplier">{{ $mold->supplier ?: '-' }}</td>
-                            <td class="nowrap">Setiap {{ $mold->frequency_label }}</td>
-                            <td class="nowrap">{{ $mold->lead_time_label }}</td>
                             <td class="nowrap">{{ $mold->last_replaced_date?->format('d/m/Y') ?? '-' }}</td>
+                            <td class="nowrap center">{{ $mold->frequency_value }}</td>
+                            <td class="nowrap center">{{ \App\Models\Mold::UNITS[$mold->frequency_unit] ?? $mold->frequency_unit }}</td>
+                            <td class="nowrap center">{{ $mold->lead_time_value }}</td>
+                            <td class="nowrap center">{{ \App\Models\Mold::UNITS[$mold->lead_time_unit] ?? $mold->lead_time_unit }}</td>
                             <td class="nowrap">{{ $mold->next_due_date->format('d/m/Y') }}</td>
                             <td class="nowrap">
                                 @if ($days < 0)
@@ -270,7 +290,7 @@
                             @endif
                         </tr>
                     @empty
-                        <tr><td colspan="16" class="empty">Belum ada mold yang sesuai.</td></tr>
+                        <tr><td colspan="22" class="empty">Belum ada mold yang sesuai.</td></tr>
                     @endforelse
                 </tbody>
             </table>

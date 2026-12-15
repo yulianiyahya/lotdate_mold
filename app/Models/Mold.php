@@ -24,7 +24,8 @@ class Mold extends Model
     ];
 
     protected $fillable = [
-        'part_name', 'part_no', 'category', 'spec', 'type', 'location',
+        'no_mold', 'part_name', 'part_no', 'customer', 'project',
+        'category', 'name_tag_kmi', 'spec', 'type', 'location',
         'location_yearly_expired',
         'installed_by', 'supplier', 'kebutuhan', 'pic_id',
         'frequency_value', 'frequency_unit',

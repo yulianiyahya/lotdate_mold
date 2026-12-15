@@ -3,8 +3,11 @@
 namespace App\Imports;
 
 use App\Models\Mold;
+use App\Models\ReplacementHistory;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Concerns\ToCollection;
@@ -13,23 +16,26 @@ use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 /**
  * Import mold dari Excel.
  *
- * Bisa membaca dua bentuk file:
- *  1. Template import  : header di baris 1 (part_name, frekuensi_nilai, ...).
- *  2. Hasil export Daftar Mold : judul di baris 1-3, header di baris 4,
- *     ada kolom "No", header berbunyi "Part name / kode mold", dst.
+ * Aturan No Mold:
+ *  - Baris dengan No Mold yang sama dianggap SATU mold.
+ *  - Baris dengan "Penggantian terakhir" paling baru menjadi data mold.
+ *  - Baris yang lebih lama masuk ke RIWAYAT PENGGANTIAN mold tersebut
+ *    (langsung berstatus disetujui).
+ *  - Baris lama yang tanggalnya sama dengan baris lain dianggap dobel dan dilewati.
+ *  - Baris tanpa No Mold diperlakukan sebagai mold sendiri.
  *
- * Baris header dicari otomatis, jadi baris judul/ringkasan dan kolom "No"
- * diabaikan. Kolom dikenali dari NAMA header, bukan dari urutannya.
+ * Aturan duplikat terhadap data yang sudah ada di database:
+ *  - No Mold sudah dipakai mold aktif  : seluruh kelompok dilewati.
+ *  - Part no terisi dan sudah dipakai  : seluruh kelompok dilewati.
+ *  - Part no kosong, nama sudah ada    : seluruh kelompok dilewati.
  *
- * Aturan duplikat:
- *  - Part no terisi  : yang dicek HANYA part no (nama part boleh sama).
- *  - Part no kosong/-: dicek berdasarkan nama, hanya terhadap mold lain
- *                      yang juga tanpa part no (supaya impor ulang tidak
- *                      membuat data kembar).
+ * Kolom dikenali dari NAMA header, bukan urutannya. Kolom tak dikenal
+ * (No, Remarks, dan lain-lain) diabaikan.
  */
 class MoldsImport implements ToCollection
 {
-    public int $imported = 0;
+    public int $imported = 0;        // jumlah mold baru
+    public int $historyImported = 0; // jumlah baris riwayat penggantian
     public int $skipped = 0;
     public array $errors = [];
 
@@ -47,37 +53,29 @@ class MoldsImport implements ToCollection
         'inject' => 'Inject',
     ];
 
-    /**
-     * Nama header (sudah di-slug) => nama field baku.
-     * Kolom yang tidak ada di daftar ini (misalnya "No") diabaikan.
-     */
+    /** Nama header (sudah di-slug) => nama field baku. */
     private const ALIASES = [
-        // part name
+        'no_mold'                   => 'no_mold',
         'part_name'                 => 'part_name',
         'part_name_kode_mold'       => 'part_name',
-        // part no
         'part_no'                   => 'part_no',
-        // kategori
+        'customer'                  => 'customer',
+        'project'                   => 'project',
         'kategori'                  => 'kategori',
-        // spec, tipe, lokasi
+        'name_tag_kmi'              => 'name_tag_kmi',
         'spec'                      => 'spec',
         'tipe'                      => 'tipe',
         'lokasi'                    => 'lokasi',
         'lokasi_per_tahun_expired'  => 'lokasi_per_tahun_expired',
-        // kebutuhan
         'kebutuhan'                 => 'kebutuhan',
         'kebutuhan_pcs'             => 'kebutuhan',
-        // supplier, installed by
         'supplier'                  => 'supplier',
         'installed_by'              => 'installed_by',
-        // penggantian terakhir
         'penggantian_terakhir'      => 'penggantian_terakhir',
-        // frekuensi
         'frekuensi_nilai'           => 'frekuensi_nilai',
         'frekuensi_penggantian'     => 'frekuensi_nilai',
         'frekuensi_satuan'          => 'frekuensi_satuan',
         'satuan_frekuensi'          => 'frekuensi_satuan',
-        // lead time
         'lead_time_nilai'           => 'lead_time_nilai',
         'lead_time_mulai_warning'   => 'lead_time_nilai',
         'lead_time_satuan'          => 'lead_time_satuan',
@@ -92,12 +90,15 @@ class MoldsImport implements ToCollection
 
         if ($headerIndex === null) {
             $this->errors[] = 'Baris header tidak ditemukan. Pastikan file memiliki kolom '
-                . 'part_name (atau "Part name / kode mold"), frekuensi, lead time, dan penggantian_terakhir. '
+                . 'Part name, Frekuensi penggantian, Lead time, dan Penggantian terakhir. '
                 . 'Gunakan tombol "Unduh template" bila ragu.';
             $this->skipped++;
 
             return;
         }
+
+        /* ===== Tahap 1: baca & validasi tiap baris ===== */
+        $records = [];
 
         foreach ($rows as $i => $row) {
             if ($i <= $headerIndex) {
@@ -107,7 +108,12 @@ class MoldsImport implements ToCollection
             $line  = $i + 1; // nomor baris sebenarnya di Excel
             $cells = $row instanceof Collection ? $row->toArray() : (array) $row;
 
-            if (! collect($cells)->filter(fn ($v) => $v !== null && trim((string) $v) !== '')->count()) {
+            // Baris dianggap kosong bila semua kolom yang dikenali kosong
+            $hasData = collect($columns)->contains(
+                fn ($idx) => trim((string) ($cells[$idx] ?? '')) !== ''
+            );
+
+            if (! $hasData) {
                 continue;
             }
 
@@ -119,13 +125,14 @@ class MoldsImport implements ToCollection
                 continue;
             }
 
-            $freqUnit = self::UNITS[strtolower($this->text($get('frekuensi_satuan')))] ?? null;
-            $leadUnit = self::UNITS[strtolower($this->text($get('lead_time_satuan')))] ?? null;
-
             $data = [
+                'no_mold'                 => $this->text($get('no_mold')),
                 'part_name'               => $this->text($get('part_name')),
                 'part_no'                 => $this->partNo($get('part_no')),
+                'customer'                => $this->text($get('customer')),
+                'project'                 => $this->text($get('project')),
                 'category'                => $this->category($get('kategori')),
+                'name_tag_kmi'            => $this->text($get('name_tag_kmi')),
                 'spec'                    => $this->text($get('spec')),
                 'type'                    => $this->text($get('tipe')),
                 'location'                => $this->text($get('lokasi')),
@@ -134,15 +141,19 @@ class MoldsImport implements ToCollection
                 'supplier'                => $this->text($get('supplier')),
                 'installed_by'            => $this->text($get('installed_by')),
                 'frequency_value'         => $this->number($get('frekuensi_nilai')),
-                'frequency_unit'          => $freqUnit,
+                'frequency_unit'          => self::UNITS[strtolower($this->text($get('frekuensi_satuan')))] ?? null,
                 'lead_time_value'         => $this->number($get('lead_time_nilai')),
-                'lead_time_unit'          => $leadUnit,
+                'lead_time_unit'          => self::UNITS[strtolower($this->text($get('lead_time_satuan')))] ?? null,
                 'last_replaced_date'      => $this->parseDate($get('penggantian_terakhir')),
             ];
 
             $validator = Validator::make($data, [
+                'no_mold'            => 'nullable|string|max:100',
                 'part_name'          => 'required|string|max:150',
+                'customer'           => 'nullable|string|max:150',
+                'project'            => 'nullable|string|max:150',
                 'category'           => 'nullable|in:Blow,Inject',
+                'name_tag_kmi'       => 'nullable|string|max:150',
                 'kebutuhan'          => 'nullable|integer|min:0',
                 'frequency_value'    => 'required|integer|min:1',
                 'frequency_unit'     => 'required|in:Day,Month,Year',
@@ -150,16 +161,16 @@ class MoldsImport implements ToCollection
                 'lead_time_unit'     => 'required|in:Day,Month,Year',
                 'last_replaced_date' => 'required|date|before_or_equal:today',
             ], [
-                'part_name.required'          => 'part_name wajib diisi.',
-                'category.in'                 => 'kategori harus Blow atau Inject.',
-                'frequency_value.required'    => 'frekuensi_nilai wajib diisi (angka).',
-                'frequency_unit.required'     => 'frekuensi_satuan harus Hari/Bulan/Tahun.',
-                'frequency_unit.in'           => 'frekuensi_satuan harus Hari/Bulan/Tahun.',
-                'lead_time_value.required'    => 'lead_time_nilai wajib diisi (angka).',
-                'lead_time_unit.required'     => 'lead_time_satuan harus Hari/Bulan/Tahun.',
-                'lead_time_unit.in'           => 'lead_time_satuan harus Hari/Bulan/Tahun.',
-                'last_replaced_date.required' => 'penggantian_terakhir wajib diisi (dd/mm/yyyy).',
-                'last_replaced_date.before_or_equal' => 'penggantian_terakhir tidak boleh melewati hari ini.',
+                'part_name.required'          => 'Part name wajib diisi.',
+                'category.in'                 => 'Kategori harus Blow atau Inject.',
+                'frequency_value.required'    => 'Frekuensi penggantian wajib diisi (angka).',
+                'frequency_unit.required'     => 'Satuan frekuensi harus Hari/Bulan/Tahun.',
+                'frequency_unit.in'           => 'Satuan frekuensi harus Hari/Bulan/Tahun.',
+                'lead_time_value.required'    => 'Lead time wajib diisi (angka).',
+                'lead_time_unit.required'     => 'Satuan lead time harus Hari/Bulan/Tahun.',
+                'lead_time_unit.in'           => 'Satuan lead time harus Hari/Bulan/Tahun.',
+                'last_replaced_date.required' => 'Penggantian terakhir wajib diisi (dd/mm/yyyy).',
+                'last_replaced_date.before_or_equal' => 'Penggantian terakhir tidak boleh melewati hari ini.',
             ]);
 
             if ($validator->fails()) {
@@ -168,43 +179,184 @@ class MoldsImport implements ToCollection
                 continue;
             }
 
-            // ---- Cek duplikat ----
-            if ($data['part_no'] !== '') {
-                // Part no terisi: yang dicek HANYA part no (nama boleh sama)
-                if ($dup = Mold::findActiveByPartNo($data['part_no'])) {
-                    $this->skipped++;
-                    $this->errors[] = "Baris {$line}: part no \"{$data['part_no']}\" sudah dipakai oleh mold \"{$dup->part_name}\".";
-                    continue;
-                }
-            } elseif (Mold::where('part_name', $data['part_name'])
-                    ->where('is_active', true)
-                    ->where(fn ($q) => $q->whereNull('part_no')->orWhere('part_no', ''))
-                    ->exists()) {
-                // Part no kosong: cadangan, cek nama hanya terhadap mold yang juga tanpa part no
+            $records[] = ['idx' => $i, 'line' => $line, 'data' => $data];
+        }
+
+        /* ===== Tahap 2: kelompokkan per No Mold ===== */
+        $groups = [];
+
+        foreach ($records as $rec) {
+            $noMold = $rec['data']['no_mold'];
+            $key    = $noMold !== '' ? 'm:' . mb_strtolower($noMold) : 'r:' . $rec['line'];
+            $groups[$key][] = $rec;
+        }
+
+        /* ===== Tahap 3: simpan tiap kelompok ===== */
+        foreach ($groups as $recs) {
+            $this->importGroup($recs);
+        }
+    }
+
+    /**
+     * Satu kelompok = satu mold (No Mold sama).
+     * Baris terbaru jadi mold, sisanya jadi riwayat penggantian.
+     */
+    private function importGroup(array $recs): void
+    {
+        // Tanggal terbaru dulu; kalau sama, urutan baris di Excel
+        usort($recs, function ($a, $b) {
+            return strcmp($b['data']['last_replaced_date'], $a['data']['last_replaced_date'])
+                ?: $a['idx'] <=> $b['idx'];
+        });
+
+        $master = array_shift($recs);
+        $data   = $master['data'];
+        $line   = $master['line'];
+        $label  = $data['no_mold'] !== '' ? "No Mold {$data['no_mold']}" : "baris {$line}";
+
+        // ---- Cek duplikat terhadap database ----
+        $reason = $this->duplicateReason($data);
+
+        if ($reason !== null) {
+            $count = 1 + count($recs);
+            $this->skipped += $count;
+            $this->errors[] = "Baris {$line} ({$label}): {$reason}"
+                . ($count > 1 ? " {$count} baris di kelompok ini dilewati." : '');
+            return;
+        }
+
+        // ---- Riwayat: buang baris lama yang tanggalnya dobel ----
+        $seen    = [$data['last_replaced_date'] => true];
+        $history = [];
+
+        foreach ($recs as $rec) {
+            $date = $rec['data']['last_replaced_date'];
+
+            if (isset($seen[$date])) {
                 $this->skipped++;
-                $this->errors[] = "Baris {$line}: part name \"{$data['part_name']}\" (tanpa part no) sudah ada.";
+                $this->errors[] = "Baris {$rec['line']} ({$label}): tanggal penggantian {$this->fmt($date)} sudah ada di baris lain, dilewati.";
                 continue;
             }
 
-            foreach ($data as $k => $v) {
-                if ($v === '') {
-                    $data[$k] = null;
+            $seen[$date] = true;
+            $history[]   = $rec;
+        }
+
+        // ---- Simpan mold + riwayat dalam satu transaksi ----
+        try {
+            DB::transaction(function () use ($data, $history) {
+                $payload = $data;
+
+                foreach ($payload as $k => $v) {
+                    if ($v === '') {
+                        $payload[$k] = null;
+                    }
                 }
+
+                // Aturan jatuh tempo sama persis dengan form Tambah/Edit
+                $payload['next_due_date'] = Mold::calculateDueDate(
+                    $payload['last_replaced_date'],
+                    (int) $payload['frequency_value'],
+                    $payload['frequency_unit']
+                );
+                $payload['pic_id']    = auth()->id();
+                $payload['is_active'] = true;
+
+                $mold = Mold::create($payload);
+
+                foreach ($history as $n => $rec) {
+                    // Penggantian sebelumnya = baris berikutnya di daftar (lebih lama lagi)
+                    $prev = $history[$n + 1]['data'] ?? null;
+                    $this->insertHistory($mold, $rec['data'], $prev);
+                }
+            });
+        } catch (\Throwable $e) {
+            $count = 1 + count($recs);
+            $this->skipped += $count;
+            $this->errors[] = "Baris {$line} ({$label}): gagal disimpan. " . $e->getMessage();
+            return;
+        }
+
+        $this->imported++;
+        $this->historyImported += count($history);
+    }
+
+    /** Alasan kelompok ini ditolak karena bentrok dengan data di database (null = aman). */
+    private function duplicateReason(array $data): ?string
+    {
+        if ($data['no_mold'] !== ''
+            && Mold::where('is_active', true)->where('no_mold', $data['no_mold'])->exists()) {
+            return "No Mold \"{$data['no_mold']}\" sudah dipakai oleh mold lain.";
+        }
+
+        if ($data['part_no'] !== '') {
+            // Part no terisi: yang dicek HANYA part no (nama boleh sama)
+            if ($dup = Mold::findActiveByPartNo($data['part_no'])) {
+                return "part no \"{$data['part_no']}\" sudah dipakai oleh mold \"{$dup->part_name}\".";
             }
 
-            // Aturan jatuh tempo sama persis dengan form Tambah/Edit
-            $data['next_due_date'] = Mold::calculateDueDate(
-                $data['last_replaced_date'],
-                (int) $data['frequency_value'],
-                $data['frequency_unit']
-            );
-
-            $data['pic_id']    = auth()->id();
-            $data['is_active'] = true;
-
-            Mold::create($data);
-            $this->imported++;
+            return null;
         }
+
+        // Part no kosong: cek nama hanya terhadap mold yang juga tanpa part no
+        $exists = Mold::where('part_name', $data['part_name'])
+            ->where('is_active', true)
+            ->where(fn ($q) => $q->whereNull('part_no')->orWhere('part_no', ''))
+            ->exists();
+
+        return $exists ? "part name \"{$data['part_name']}\" (tanpa part no) sudah ada." : null;
+    }
+
+    /**
+     * Tulis satu baris riwayat penggantian yang sudah disetujui.
+     *
+     * Kolom tabel replacement_history:
+     *  replacement_date = tanggal penggantian
+     *  old_due_date     = jatuh tempo sebelum penggantian ini
+     *                     (dari penggantian sebelumnya; kalau tidak ada, dipakai
+     *                      tanggal penggantian itu sendiri = dianggap tepat waktu)
+     *  new_due_date     = jatuh tempo setelah penggantian ini
+     *  changed_by       = user yang mengimpor
+     */
+    private function insertHistory(Mold $mold, array $data, ?array $prev): void
+    {
+        $table = (new ReplacementHistory())->getTable();
+        $date  = $data['last_replaced_date'];
+
+        $newDue = Mold::calculateDueDate(
+            $date,
+            (int) $data['frequency_value'],
+            $data['frequency_unit']
+        )->format('Y-m-d');
+
+        $oldDue = $prev
+            ? Mold::calculateDueDate(
+                $prev['last_replaced_date'],
+                (int) $prev['frequency_value'],
+                $prev['frequency_unit']
+            )->format('Y-m-d')
+            : $date;
+
+        $now = now();
+
+        $values = [
+            'mold_id'          => $mold->id,
+            'replacement_date' => $date,
+            'old_due_date'     => $oldDue,
+            'new_due_date'     => $newDue,
+            'status'           => 'approved',
+            'changed_by'       => auth()->id(),
+            'approved_by'      => auth()->id(),
+            'approved_at'      => $now,
+            'notes'            => 'Diimpor dari Excel',
+            'created_at'       => $now,
+            'updated_at'       => $now,
+        ];
+
+        // Hanya kolom yang benar-benar ada di tabel
+        $existing = Schema::getColumnListing($table);
+
+        DB::table($table)->insert(array_intersect_key($values, array_flip($existing)));
     }
 
     /**
@@ -233,6 +385,11 @@ class MoldsImport implements ToCollection
         }
 
         return [null, []];
+    }
+
+    private function fmt(string $ymd): string
+    {
+        return Carbon::parse($ymd)->format('d/m/Y');
     }
 
     /** Teks bersih. Tanda "-" (isi kosong pada file export) dianggap kosong. */

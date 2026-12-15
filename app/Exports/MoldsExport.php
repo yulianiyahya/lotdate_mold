@@ -28,7 +28,7 @@ class MoldsExport implements
 {
     // Baris header tabel (baris 1-3 dipakai untuk judul & ringkasan)
     private const HEADER_ROW = 4;
-    private const LAST_COL   = 'O';
+    private const LAST_COL   = 'S';
 
     // Baris kosong bergaris di bawah data, supaya baris yang diketik manual langsung punya garis.
     // Area bergaris = jumlah data + EXTRA_ROWS, minimal MIN_ROWS baris.
@@ -68,7 +68,11 @@ class MoldsExport implements
             ->when($q, function ($query) use ($q) {
                 $query->where(function ($w) use ($q) {
                     $w->where('part_name', 'like', '%' . $q . '%')
-                      ->orWhere('part_no', 'like', '%' . $q . '%');
+                      ->orWhere('part_no', 'like', '%' . $q . '%')
+                      ->orWhere('no_mold', 'like', '%' . $q . '%')
+                      ->orWhere('customer', 'like', '%' . $q . '%')
+                      ->orWhere('project', 'like', '%' . $q . '%')
+                      ->orWhere('name_tag_kmi', 'like', '%' . $q . '%');
                 });
             })
             ->when($kategori, fn ($query) => $query->where('category', $kategori))
@@ -95,18 +99,20 @@ class MoldsExport implements
     }
 
     /**
-     * Urutan kolom sama dengan form Tambah mold:
-     * Part name, Part no, Kategori, Spec, Tipe, Lokasi, Lokasi per tahun expired,
-     * Kebutuhan, Supplier, Penggantian terakhir, Frekuensi (+satuan), Lead time (+satuan).
+     * Urutan kolom sama dengan template import.
      * Jatuh tempo, sisa waktu, dan status tidak diexport (dihitung otomatis oleh sistem).
      */
     public function headings(): array
     {
         return [
             'No',
-            'Part name / kode mold',
+            'No Mold',
+            'Part name',
             'Part no',
+            'Customer',
+            'Project',
             'Kategori',
+            'Name Tag KMI',
             'Spec',
             'Tipe',
             'Lokasi',
@@ -125,10 +131,14 @@ class MoldsExport implements
     {
         return [
             ++$this->no,
+            $mold->no_mold ?: '-',
             $mold->part_name,
             // Satu part no per baris di dalam sel supaya rapi
             implode("\n", $mold->part_no_list) ?: '-',
+            $mold->customer ?: '-',
+            $mold->project ?: '-',
             $mold->category ?: '-',
+            $mold->name_tag_kmi ?: '-',
             $mold->spec ?: '-',
             $mold->type ?: '-',
             $mold->location ?: '-',
@@ -147,28 +157,32 @@ class MoldsExport implements
     {
         return [
             'A' => 6,   // No
-            'B' => 30,  // Part name / kode mold
-            'C' => 22,  // Part no
-            'D' => 11,  // Kategori
-            'E' => 22,  // Spec
-            'F' => 18,  // Tipe
-            'G' => 14,  // Lokasi
-            'H' => 28,  // Lokasi per tahun expired
-            'I' => 14,  // Kebutuhan
-            'J' => 24,  // Supplier
-            'K' => 18,  // Penggantian terakhir
-            'L' => 14,  // Frekuensi penggantian
-            'M' => 12,  // Satuan frekuensi
-            'N' => 16,  // Lead time
-            'O' => 12,  // Satuan lead time
+            'B' => 14,  // No Mold
+            'C' => 30,  // Part name
+            'D' => 22,  // Part no
+            'E' => 20,  // Customer
+            'F' => 18,  // Project
+            'G' => 11,  // Kategori
+            'H' => 18,  // Name Tag KMI
+            'I' => 22,  // Spec
+            'J' => 18,  // Tipe
+            'K' => 14,  // Lokasi
+            'L' => 28,  // Lokasi per tahun expired
+            'M' => 14,  // Kebutuhan
+            'N' => 24,  // Supplier
+            'O' => 18,  // Penggantian terakhir
+            'P' => 14,  // Frekuensi penggantian
+            'Q' => 12,  // Satuan frekuensi
+            'R' => 16,  // Lead time
+            'S' => 12,  // Satuan lead time
         ];
     }
 
     public function styles(Worksheet $sheet): array
     {
-        $h       = self::HEADER_ROW;
-        $last    = self::LAST_COL;
-        $first   = $h + 1;
+        $h        = self::HEADER_ROW;
+        $last     = self::LAST_COL;
+        $first    = $h + 1;
         $rowCount = max($this->molds->count() + self::EXTRA_ROWS, self::MIN_ROWS);
         $lastRow  = $h + $rowCount;
         $printRow = $h + ($this->molds->isEmpty() ? self::EMPTY_PRINT_ROWS : $this->molds->count());
@@ -210,7 +224,7 @@ class MoldsExport implements
         $sheet->getRowDimension(2)->setRowHeight(18);
         $sheet->getRowDimension(3)->setRowHeight(20);
 
-        // Garis merah tipis di bawah ringkasan
+        // Garis merah di bawah ringkasan
         $sheet->getStyle("A3:{$last}3")->getBorders()->getBottom()
             ->setBorderStyle(Border::BORDER_MEDIUM)
             ->getColor()->setRGB(self::RED);
@@ -240,17 +254,17 @@ class MoldsExport implements
             ->setVertical(Alignment::VERTICAL_CENTER)
             ->setWrapText(true);
 
-        // Kolom rata tengah: No, Kategori, Kebutuhan, Penggantian terakhir, Frekuensi, Satuan,
-        // Lead time, Satuan
-        foreach (['A', 'D', 'I', 'K', 'L', 'M', 'N', 'O'] as $col) {
+        // Kolom rata tengah: No, Kategori, Kebutuhan, Penggantian terakhir,
+        // Frekuensi, Satuan frekuensi, Lead time, Satuan lead time
+        foreach (['A', 'G', 'M', 'O', 'P', 'Q', 'R', 'S'] as $col) {
             $sheet->getStyle("{$col}{$first}:{$col}{$lastRow}")->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
 
-        $sheet->getStyle("I{$first}:I{$lastRow}")->getNumberFormat()->setFormatCode('#,##0');
+        $sheet->getStyle("M{$first}:M{$lastRow}")->getNumberFormat()->setFormatCode('#,##0');
 
         // Part name tebal
-        $sheet->getStyle("B{$first}:B{$lastRow}")->getFont()->setBold(true);
+        $sheet->getStyle("C{$first}:C{$lastRow}")->getFont()->setBold(true);
 
         /* ===== Zebra per baris ===== */
         foreach ($this->molds->values() as $i => $mold) {
@@ -264,7 +278,7 @@ class MoldsExport implements
         }
 
         /* ===== Fitur tabel ===== */
-        $sheet->freezePane('C' . $first);                       // header + kolom No & Part name tetap
+        $sheet->freezePane('D' . $first);                       // header + kolom No, No Mold & Part name tetap
         $sheet->setAutoFilter("A{$h}:{$last}{$lastRow}");       // dropdown filter di header
         $sheet->setShowGridlines(false);
 

@@ -9,6 +9,7 @@
         .ap-log-row b { color: #111827; font-weight: 600; }
         .ap-log-row .ok  { color: #16a34a; }
         .ap-log-row .bad { color: #dc2626; }
+        .table .nowrap { white-space: nowrap; }
     </style>
 
     <div class="page-head">
@@ -49,7 +50,8 @@
                 <thead>
                     <tr>
                         <th>Tanggal</th>
-                        <th>Kode mold</th>
+                        <th class="nowrap">No Mold</th>
+                        <th>Part name</th>
                         <th>Lokasi penggantian</th>
                         <th>Jenis</th>
                         <th>PIC</th>
@@ -67,15 +69,19 @@
                                 'rejected' => ['expired', 'Ditolak'],
                             ];
                             [$cls, $label] = $map[$h->status] ?? ['pending', $h->status];
+                            $m = $h->mold;
                         @endphp
                         <tr>
                             <td class="code">{{ $h->replacement_date->format('d/m/Y') }}</td>
+                            <td class="nowrap">{{ $m?->no_mold ?: '-' }}</td>
                             <td>
-                                <div class="code">{{ $h->mold->part_name ?? '-' }}</div>
-                                <small style="color:#6b7280;">{{ $h->mold->part_no ?? '' }}</small>
+                                <div class="code">{{ $m?->part_name ?? '-' }}</div>
+                                @foreach ($m?->part_no_list ?? [] as $no)
+                                    <small style="display:block; color:#6b7280;">{{ $no }}</small>
+                                @endforeach
                             </td>
                             <td>{{ $h->replacement_location ?: '-' }}</td>
-                            <td><span class="pill">{{ $h->mold->category ?? '-' }}</span></td>
+                            <td><span class="pill">{{ $m?->category ?? '-' }}</span></td>
                             <td>{{ $h->changer->name ?? '-' }}</td>
                             <td>{{ $h->new_due_date->format('d/m/Y') }}</td>
                             <td>
@@ -117,7 +123,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="8" class="empty">Belum ada riwayat penggantian.</td></tr>
+                        <tr><td colspan="9" class="empty">Belum ada riwayat penggantian.</td></tr>
                     @endforelse
                 </tbody>
             </table>

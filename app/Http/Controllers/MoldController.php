@@ -23,7 +23,11 @@ class MoldController extends Controller
             $q = $request->q;
             $query->where(fn ($w) => $w
                 ->where('part_name', 'like', "%{$q}%")
-                ->orWhere('part_no', 'like', "%{$q}%"));
+                ->orWhere('part_no', 'like', "%{$q}%")
+                ->orWhere('no_mold', 'like', "%{$q}%")
+                ->orWhere('customer', 'like', "%{$q}%")
+                ->orWhere('project', 'like', "%{$q}%")
+                ->orWhere('name_tag_kmi', 'like', "%{$q}%"));
         }
 
         if ($request->filled('kategori')) {
@@ -221,6 +225,23 @@ class MoldController extends Controller
     private function rules(?Mold $ignore = null): array
     {
         return [
+            // No Mold tidak boleh sama dengan mold aktif lain (aturan sama dengan impor Excel).
+            'no_mold' => ['nullable', 'string', 'max:100', function ($attribute, $value, $fail) use ($ignore) {
+                $value = trim((string) $value);
+
+                if ($value === '' || $value === '-') {
+                    return;
+                }
+
+                $dup = Mold::where('is_active', true)
+                    ->where('no_mold', $value)
+                    ->when($ignore, fn ($q) => $q->where('id', '!=', $ignore->id))
+                    ->first();
+
+                if ($dup) {
+                    $fail("No Mold sudah dipakai oleh mold \"{$dup->part_name}\".");
+                }
+            }],
             'part_name' => ['required', 'string', 'max:150', function ($attribute, $value, $fail) use ($ignore) {
                 // Nama part boleh sama. Cek nama hanya bila part no dikosongkan,
                 // dan hanya terhadap mold lain yang juga tanpa part no.
@@ -245,7 +266,10 @@ class MoldController extends Controller
                     $fail("Part no sudah dipakai oleh mold \"{$dup->part_name}\".");
                 }
             }],
+            'customer'                => ['nullable', 'string', 'max:150'],
+            'project'                 => ['nullable', 'string', 'max:150'],
             'category'                => ['nullable', Rule::in(self::CATEGORIES)],
+            'name_tag_kmi'            => ['nullable', 'string', 'max:150'],
             'spec'                    => ['nullable', 'string', 'max:150'],
             'type'                    => ['nullable', 'string', 'max:100'],
             'location'                => ['nullable', 'string', 'max:100'],
@@ -276,9 +300,13 @@ class MoldController extends Controller
     private function attributes(): array
     {
         return [
+            'no_mold'                 => 'No Mold',
             'part_name'               => 'Part name',
             'part_no'                 => 'Part no',
+            'customer'                => 'Customer',
+            'project'                 => 'Project',
             'category'                => 'Kategori',
+            'name_tag_kmi'            => 'Name Tag KMI',
             'spec'                    => 'Spec',
             'type'                    => 'Tipe',
             'location'                => 'Lokasi',

@@ -7,6 +7,7 @@
         $unitKey   = $mold->frequency_unit ?: 'Year';
         $unitLabel = \App\Models\Mold::UNITS[$unitKey] ?? 'Tahun';
         $partNos   = implode(', ', $mold->part_no_list);
+        $kebutuhan = $mold->kebutuhan !== null ? $mold->kebutuhan . ' pcs' : '-';
         $cfg       = [
             'unit'      => $unitKey,
             'unitLabel' => strtolower($unitLabel),
@@ -28,21 +29,33 @@
             <form method="POST" action="{{ route('replacements.store', $mold) }}" enctype="multipart/form-data">
                 @csrf
 
+                {{-- Data mold (urutan sama dengan Daftar Mold) --}}
                 <div class="grid-2">
                     <div class="field">
-                        <label>Kode mold</label>
-                        <input type="text" value="{{ $mold->part_name }}" readonly>
+                        <label>No Mold</label>
+                        <input type="text" value="{{ $mold->no_mold ?: '-' }}" readonly>
                     </div>
                     <div class="field">
-                        <label>Part no</label>
-                        <input type="text" value="{{ $partNos ?: '-' }}" readonly>
+                        <label>Part name</label>
+                        <input type="text" value="{{ $mold->part_name }}" readonly>
                     </div>
                 </div>
 
                 <div class="grid-2">
                     <div class="field">
+                        <label>Part no</label>
+                        <input type="text" value="{{ $partNos ?: '-' }}" readonly>
+                    </div>
+                    <div class="field">
                         <label>Kategori</label>
                         <input type="text" value="{{ $mold->category ?: '-' }}" readonly>
+                    </div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field">
+                        <label>Spec</label>
+                        <input type="text" value="{{ $mold->spec ?: '-' }}" readonly>
                     </div>
                     <div class="field">
                         <label>Tipe</label>
@@ -50,6 +63,29 @@
                     </div>
                 </div>
 
+                <div class="grid-2">
+                    <div class="field">
+                        <label>Lokasi</label>
+                        <input type="text" value="{{ $mold->location ?: '-' }}" readonly>
+                    </div>
+                    <div class="field">
+                        <label>Lokasi per tahun expired</label>
+                        <input type="text" value="{{ $mold->location_yearly_expired ?: '-' }}" readonly>
+                    </div>
+                </div>
+
+                <div class="grid-2">
+                    <div class="field">
+                        <label>Kebutuhan</label>
+                        <input type="text" value="{{ $kebutuhan }}" readonly>
+                    </div>
+                    <div class="field">
+                        <label>Supplier</label>
+                        <input type="text" value="{{ $mold->supplier ?: '-' }}" readonly>
+                    </div>
+                </div>
+
+                {{-- Data penggantian (diisi PIC) --}}
                 <div class="field">
                     <label for="replacement_date">Tanggal penggantian</label>
                     <input type="date" id="replacement_date" name="replacement_date"
@@ -138,11 +174,19 @@
             <h2>Ringkasan mold</h2>
             <p class="hint" style="margin:0 0 10px;">Perubahan setelah disimpan.</p>
 
-            <div class="summary-row"><span>Kode mold</span><b>{{ $mold->part_name }}</b></div>
+            <div class="summary-row"><span>No Mold</span><b>{{ $mold->no_mold ?: '-' }}</b></div>
+            <div class="summary-row"><span>Part name</span><b>{{ $mold->part_name }}</b></div>
             <div class="summary-row"><span>Part no</span><b>{{ $partNos ?: '-' }}</b></div>
             <div class="summary-row"><span>Kategori</span><b>{{ $mold->category ?: '-' }}</b></div>
+            <div class="summary-row"><span>Spec</span><b>{{ $mold->spec ?: '-' }}</b></div>
             <div class="summary-row"><span>Tipe</span><b>{{ $mold->type ?: '-' }}</b></div>
+            <div class="summary-row"><span>Lokasi</span><b>{{ $mold->location ?: '-' }}</b></div>
+            <div class="summary-row"><span>Lokasi per tahun expired</span><b>{{ $mold->location_yearly_expired ?: '-' }}</b></div>
+            <div class="summary-row"><span>Kebutuhan</span><b>{{ $kebutuhan }}</b></div>
+            <div class="summary-row"><span>Supplier</span><b>{{ $mold->supplier ?: '-' }}</b></div>
+            <div class="summary-row"><span>Lead time</span><b>{{ $mold->lead_time_label }}</b></div>
             <div class="summary-row"><span>Lokasi penggantian</span><b id="sum_loc">{{ old('replacement_location', $mold->location) ?: '-' }}</b></div>
+            <div class="summary-row"><span>Penggantian terakhir</span><b>{{ $mold->last_replaced_date?->format('d/m/Y') ?? '-' }}</b></div>
             <div class="summary-row"><span>Jatuh tempo lama</span><b>{{ $mold->next_due_date->format('d/m/Y') }}</b></div>
             <div class="summary-row"><span>Status saat ini</span><span class="badge badge-{{ $mold->status }}">{{ $mold->status_label }}</span></div>
             <div class="summary-row"><span>Status setelah disetujui</span><span id="sum_status">-</span></div>

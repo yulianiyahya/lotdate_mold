@@ -31,9 +31,17 @@ class MoldImportController extends Controller
         $import = new MoldsImport();
         Excel::import($import, $request->file('file'));
 
+        $message = "{$import->imported} mold berhasil diimpor";
+
+        if ($import->historyImported > 0) {
+            $message .= ", {$import->historyImported} riwayat penggantian ikut tercatat";
+        }
+
+        $message .= ", {$import->skipped} baris dilewati.";
+
         return redirect()
             ->route('molds.import.create')
-            ->with('success', "{$import->imported} mold berhasil diimpor, {$import->skipped} baris dilewati.")
+            ->with('success', $message)
             ->with('import_errors', $import->errors);
     }
 
