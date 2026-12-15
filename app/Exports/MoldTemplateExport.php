@@ -20,31 +20,37 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
 {
     // Dropdown dan format berlaku sampai baris ini
     private const LAST_ROW = 500;
-    private const LAST_COL = 'N';
+    private const LAST_COL = 'S';
     private const RED      = 'E60012';
-    private const BORDER   = '8C8C8C'; // abu-abu tua supaya garis jelas terlihat
+    private const BORDER   = '8C8C8C';
 
     /**
-     * Urutan kolom sama dengan form Tambah mold.
-     * Nama header (snake_case) JANGAN diubah karena dibaca oleh MoldsImport.
+     * Urutan kolom sama dengan export Daftar Mold.
+     * Kolom dikenali MoldsImport dari NAMA header, jadi nama header JANGAN diubah.
+     * Kolom "No" diisi otomatis dan diabaikan saat import.
      */
     public function headings(): array
     {
         return [
-            'part_name',                // A  Part name / kode mold
-            'part_no',                  // B  Part no (pisahkan dengan koma kalau lebih dari satu)
-            'kategori',                 // C  Blow / Inject
-            'spec',                     // D
-            'tipe',                     // E
-            'lokasi',                   // F
-            'lokasi_per_tahun_expired', // G
-            'kebutuhan',                // H  Kebutuhan (pcs)
-            'supplier',                 // I
-            'penggantian_terakhir',     // J  dd/mm/yyyy
-            'frekuensi_nilai',          // K  angka
-            'frekuensi_satuan',         // L  Hari / Bulan / Tahun
-            'lead_time_nilai',          // M  angka
-            'lead_time_satuan',         // N  Hari / Bulan / Tahun
+            'No',                        // A  otomatis
+            'No Mold',                   // B
+            'Part name',                 // C  wajib
+            'Part no',                   // D  pisahkan dengan koma kalau lebih dari satu
+            'Customer',                  // E
+            'Project',                   // F
+            'Kategori',                  // G  Blow / Inject
+            'Name Tag KMI',              // H
+            'Spec',                      // I
+            'Tipe',                      // J
+            'Lokasi',                    // K
+            'Lokasi per tahun expired',  // L
+            'Kebutuhan (pcs)',           // M
+            'Supplier',                  // N
+            'Penggantian terakhir',      // O  dd/mm/yyyy, wajib
+            'Frekuensi penggantian',     // P  angka, wajib
+            'Satuan frekuensi',          // Q  Hari / Bulan / Tahun
+            'Lead time (mulai warning)', // R  angka, wajib
+            'Satuan lead time',          // S  Hari / Bulan / Tahun
         ];
     }
 
@@ -58,7 +64,7 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
     {
         $last = self::LAST_COL;
 
-        // Header merah, teks putih tebal (sama dengan export Daftar Mold)
+        // Header merah, teks putih tebal
         $sheet->getStyle("A1:{$last}1")->applyFromArray([
             'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF'], 'size' => 11],
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => self::RED]],
@@ -70,17 +76,17 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
         ]);
         $sheet->getRowDimension(1)->setRowHeight(32);
 
-        // Garis di semua sel (header sampai baris terakhir) supaya jelas mana yang harus diisi
+        // Garis di semua sel supaya jelas mana yang harus diisi
         $sheet->getStyle("A1:{$last}" . self::LAST_ROW)->getBorders()->getAllBorders()
             ->setBorderStyle(Border::BORDER_THIN)
             ->getColor()->setRGB(self::BORDER);
 
-        // Garis luar tabel dibuat lebih tebal
+        // Garis luar tabel lebih tebal
         $sheet->getStyle("A1:{$last}" . self::LAST_ROW)->getBorders()->getOutline()
             ->setBorderStyle(Border::BORDER_MEDIUM)
             ->getColor()->setRGB('333333');
 
-        // Garis di bawah header dibuat lebih tebal
+        // Garis bawah header lebih tebal
         $sheet->getStyle("A1:{$last}1")->getBorders()->getBottom()
             ->setBorderStyle(Border::BORDER_MEDIUM)
             ->getColor()->setRGB('333333');
@@ -88,8 +94,8 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
         $sheet->getStyle("A2:{$last}" . self::LAST_ROW)->getAlignment()
             ->setVertical(Alignment::VERTICAL_CENTER);
 
-        // Kolom rata tengah: kategori, kebutuhan, tanggal, angka & satuan
-        foreach (['C', 'H', 'J', 'K', 'L', 'M', 'N'] as $col) {
+        // Kolom rata tengah: No, Kategori, Kebutuhan, tanggal, angka & satuan
+        foreach (['A', 'G', 'M', 'O', 'P', 'Q', 'R', 'S'] as $col) {
             $sheet->getStyle("{$col}2:{$col}" . self::LAST_ROW)->getAlignment()
                 ->setHorizontal(Alignment::HORIZONTAL_CENTER);
         }
@@ -102,7 +108,7 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
     public function columnFormats(): array
     {
         return [
-            'J' => NumberFormat::FORMAT_DATE_DDMMYYYY,
+            'O' => NumberFormat::FORMAT_DATE_DDMMYYYY,
         ];
     }
 
@@ -112,9 +118,14 @@ class MoldTemplateExport implements FromArray, WithHeadings, ShouldAutoSize, Wit
             AfterSheet::class => function (AfterSheet $event) {
                 $sheet = $event->sheet->getDelegate();
 
-                $this->addDropdown($sheet, 'C', '"Blow,Inject"', 'Pilih Blow atau Inject.');
-                $this->addDropdown($sheet, 'L', '"Hari,Bulan,Tahun"', 'Pilih Hari, Bulan, atau Tahun.');
-                $this->addDropdown($sheet, 'N', '"Hari,Bulan,Tahun"', 'Pilih Hari, Bulan, atau Tahun.');
+                // Nomor urut otomatis: muncul begitu Part name diisi
+                for ($row = 2; $row <= self::LAST_ROW; $row++) {
+                    $sheet->setCellValue("A{$row}", "=IF(C{$row}=\"\",\"\",ROW()-1)");
+                }
+
+                $this->addDropdown($sheet, 'G', '"Blow,Inject"', 'Pilih Blow atau Inject.');
+                $this->addDropdown($sheet, 'Q', '"Hari,Bulan,Tahun"', 'Pilih Hari, Bulan, atau Tahun.');
+                $this->addDropdown($sheet, 'S', '"Hari,Bulan,Tahun"', 'Pilih Hari, Bulan, atau Tahun.');
             },
         ];
     }

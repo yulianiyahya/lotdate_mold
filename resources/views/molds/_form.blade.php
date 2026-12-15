@@ -8,9 +8,17 @@
 
     <div class="grid-2">
         <div class="field">
-            <label for="part_name">Part name / kode mold</label>
+            <label for="no_mold">No Mold</label>
+            <input type="text" id="no_mold" name="no_mold"
+                   value="{{ old('no_mold', $m?->no_mold) }}" placeholder="Contoh: 213">
+            <div class="hint">Tidak boleh sama dengan mold aktif lain.</div>
+            @error('no_mold') <div class="error">{{ $message }}</div> @enderror
+        </div>
+
+        <div class="field">
+            <label for="part_name">Part name</label>
             <input type="text" id="part_name" name="part_name"
-                   value="{{ old('part_name', $m?->part_name) }}" placeholder="Contoh: MLD-150" required>
+                   value="{{ old('part_name', $m?->part_name) }}" required>
             @error('part_name') <div class="error">{{ $message }}</div> @enderror
         </div>
 
@@ -23,6 +31,20 @@
         </div>
 
         <div class="field">
+            <label for="customer">Customer</label>
+            <input type="text" id="customer" name="customer"
+                   value="{{ old('customer', $m?->customer) }}">
+            @error('customer') <div class="error">{{ $message }}</div> @enderror
+        </div>
+
+        <div class="field">
+            <label for="project">Project</label>
+            <input type="text" id="project" name="project"
+                   value="{{ old('project', $m?->project) }}">
+            @error('project') <div class="error">{{ $message }}</div> @enderror
+        </div>
+
+        <div class="field">
             <label for="category">Kategori</label>
             <select id="category" name="category">
                 <option value="">- Pilih kategori -</option>
@@ -31,6 +53,13 @@
                 @endforeach
             </select>
             @error('category') <div class="error">{{ $message }}</div> @enderror
+        </div>
+
+        <div class="field">
+            <label for="name_tag_kmi">Name Tag KMI</label>
+            <input type="text" id="name_tag_kmi" name="name_tag_kmi"
+                   value="{{ old('name_tag_kmi', $m?->name_tag_kmi) }}">
+            @error('name_tag_kmi') <div class="error">{{ $message }}</div> @enderror
         </div>
 
         <div class="field">
@@ -100,7 +129,7 @@
         </div>
 
         <div class="field">
-            <label for="lead_time_value">Lead time (mulai warning sebelum jatuh tempo)</label>
+            <label for="lead_time_value">Lead time (mulai warning)</label>
             <div style="display:flex; gap:8px;">
                 <input type="number" min="1" id="lead_time_value" name="lead_time_value"
                        value="{{ old('lead_time_value', $m?->lead_time_value ?? 2) }}" required>

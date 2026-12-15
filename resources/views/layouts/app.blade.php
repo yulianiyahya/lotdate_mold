@@ -58,6 +58,17 @@
         html.sidebar-collapsed .main { margin-left: 0 !important; width: 100% !important; padding-top: 72px; }
         html.sidebar-collapsed .sidebar-open-btn { display: flex; }
 
+        /* Penghitung kunjungan */
+        .sidebar-views {
+            margin: 12px 0;
+            padding: 10px 12px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, .14);
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        .sidebar-views b { font-weight: 700; }
+
         /* Modal konfirmasi keluar */
         .logout-modal {
             display: none;
@@ -112,6 +123,19 @@
         ['Reminder Email',       'reminders.index', 'reminders.*',  ['Atasan']],
         ['Kelola Atasan',        'atasan.index',    'atasan.*',     ['Atasan']],
     ];
+
+    // Penghitung kunjungan web: dihitung per bulan, otomatis mulai dari 0 di bulan baru
+    // (aman: kalau tabel belum ada, layout tetap tampil)
+    $monthViews = $monthUnique = null;
+    $monthLabel = now()->locale('id')->translatedFormat('F Y');
+    try {
+        $monthQuery  = \App\Models\PageView::whereBetween('viewed_at', [now()->startOfMonth(), now()->endOfMonth()]);
+        $monthViews  = (clone $monthQuery)->count();
+        $monthUnique = (clone $monthQuery)
+                        ->distinct()
+                        ->count(\Illuminate\Support\Facades\DB::raw('COALESCE(user_id, ip)'));
+    } catch (\Throwable $e) {
+    }
 @endphp
 
 <button type="button" class="sidebar-open-btn" id="sidebarOpen" title="Tampilkan menu" aria-label="Tampilkan menu">☰</button>
@@ -135,6 +159,14 @@
                 @endif
             @endforeach
         </nav>
+
+        @if ($monthViews !== null)
+            <div class="sidebar-views">
+                Bulan {{ $monthLabel }}<br>
+                Dilihat: <b>{{ number_format($monthViews) }}</b> kali
+                ({{ number_format($monthUnique) }} pengunjung)
+            </div>
+        @endif
 
         <div class="sidebar-user">
             <strong>{{ auth()->user()->name }}</strong>

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <title>Daftar Mold - {{ now()->format('d-m-Y') }}</title>
     <style>
-        @page { size: A4 landscape; margin: 10mm; }
+        @page { size: A4 landscape; margin: 8mm; }
 
         * { box-sizing: border-box; }
         body { margin: 0; font-family: 'Inter', Arial, sans-serif; color: #0f172a; background: #f1f5f9; }
@@ -21,14 +21,14 @@
         .toolbar-print .btn-primary { background: #e8001c; border-color: #e8001c; color: #fff; }
         .toolbar-print small { color: #64748b; }
 
-        .sheet { background: #fff; margin: 20px auto; padding: 10mm; width: 297mm; max-width: 100%; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+        .sheet { background: #fff; margin: 20px auto; padding: 8mm; width: 297mm; max-width: 100%; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
 
         h1 { margin: 0; font-size: 20px; color: #e8001c; letter-spacing: .5px; }
         .sub  { margin: 3px 0 0; font-size: 10px; color: #666; }
         .sum  { margin: 6px 0 10px; padding-bottom: 8px; border-bottom: 2px solid #e8001c; font-size: 10px; font-weight: 700; color: #333; }
 
-        table { width: 100%; border-collapse: collapse; font-size: 8px; }
-        th, td { border: 1px solid #ddd; padding: 4px 5px; vertical-align: middle; }
+        table { width: 100%; border-collapse: collapse; font-size: 6.5px; table-layout: auto; }
+        th, td { border: 1px solid #ddd; padding: 3px 3px; vertical-align: middle; word-break: break-word; }
         thead { display: table-header-group; }
         tr { page-break-inside: avoid; }
         thead th { background: #e60012; color: #fff; text-align: center; font-weight: 700; }
@@ -37,7 +37,7 @@
         .b { font-weight: 700; }
         .nw { white-space: nowrap; }
 
-        .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 7.5px; }
+        .badge { display: inline-block; padding: 2px 6px; border-radius: 999px; font-weight: 700; font-size: 6.5px; }
         .badge-expired { background: #fdecee; color: #c0001a; }
         .badge-warning { background: #fef3c7; color: #b45309; }
         .badge-normal  { background: #dcfce7; color: #15803d; }
@@ -71,20 +71,28 @@
 
         <table>
             <thead>
+                {{-- Urutan kolom sama dengan Excel (template, impor, dan unduh) --}}
                 <tr>
                     <th>No</th>
+                    <th>No Mold</th>
                     <th>Part name</th>
                     <th>Part no</th>
+                    <th>Customer</th>
+                    <th>Project</th>
                     <th>Kategori</th>
+                    <th>Name Tag KMI</th>
                     <th>Spec</th>
                     <th>Tipe</th>
                     <th>Lokasi</th>
                     <th>Lokasi per tahun expired</th>
-                    <th>Kebutuhan</th>
+                    <th>Kebutuhan (pcs)</th>
                     <th>Supplier</th>
-                    <th>Frekuensi</th>
-                    <th>Lead time</th>
                     <th>Penggantian terakhir</th>
+                    <th>Frekuensi penggantian</th>
+                    <th>Satuan frekuensi</th>
+                    <th>Lead time (mulai warning)</th>
+                    <th>Satuan lead time</th>
+                    {{-- Kolom tambahan yang dihitung sistem --}}
                     <th>Jatuh tempo</th>
                     <th>Sisa waktu</th>
                     <th>Status</th>
@@ -95,6 +103,7 @@
                     @php $days = (int) now()->startOfDay()->diffInDays($mold->next_due_date, false); @endphp
                     <tr>
                         <td class="c">{{ $loop->iteration }}</td>
+                        <td class="c nw">{{ $mold->no_mold ?: '-' }}</td>
                         <td class="b">{{ $mold->part_name }}</td>
                         <td>
                             @forelse ($mold->part_no_list as $no)
@@ -103,22 +112,27 @@
                                 -
                             @endforelse
                         </td>
+                        <td>{{ $mold->customer ?: '-' }}</td>
+                        <td>{{ $mold->project ?: '-' }}</td>
                         <td class="c">{{ $mold->category ?: '-' }}</td>
+                        <td>{{ $mold->name_tag_kmi ?: '-' }}</td>
                         <td>{{ $mold->spec ?: '-' }}</td>
                         <td>{{ $mold->type ?: '-' }}</td>
                         <td>{{ $mold->location ?: '-' }}</td>
                         <td>{{ $mold->location_yearly_expired ?: '-' }}</td>
-                        <td class="c nw">{{ $mold->kebutuhan !== null ? $mold->kebutuhan . ' pcs' : '-' }}</td>
+                        <td class="c">{{ $mold->kebutuhan !== null ? $mold->kebutuhan : '-' }}</td>
                         <td>{{ $mold->supplier ?: '-' }}</td>
-                        <td class="c nw">Setiap {{ $mold->frequency_label }}</td>
-                        <td class="c nw">{{ $mold->lead_time_label }}</td>
                         <td class="c nw">{{ $mold->last_replaced_date?->format('d/m/Y') ?? '-' }}</td>
+                        <td class="c">{{ $mold->frequency_value }}</td>
+                        <td class="c">{{ \App\Models\Mold::UNITS[$mold->frequency_unit] ?? $mold->frequency_unit }}</td>
+                        <td class="c">{{ $mold->lead_time_value }}</td>
+                        <td class="c">{{ \App\Models\Mold::UNITS[$mold->lead_time_unit] ?? $mold->lead_time_unit }}</td>
                         <td class="c nw">{{ $mold->next_due_date->format('d/m/Y') }}</td>
                         <td class="nw">{{ $days < 0 ? 'Terlambat ' . abs($days) . ' hari' : $days . ' hari lagi' }}</td>
                         <td class="c"><span class="badge badge-{{ $mold->status }}">{{ $mold->status_label }}</span></td>
                     </tr>
                 @empty
-                    <tr><td colspan="16" class="c" style="padding:20px;">Tidak ada mold yang sesuai.</td></tr>
+                    <tr><td colspan="22" class="c" style="padding:20px;">Tidak ada mold yang sesuai.</td></tr>
                 @endforelse
             </tbody>
         </table>

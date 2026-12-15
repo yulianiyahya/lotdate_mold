@@ -16,7 +16,7 @@ class Kernel extends ConsoleKernel
         // Warning/Expired dan belum pernah dikirimi. Karena reminder_sent_at diisi
         // setelah terkirim, satu mold hanya dikirim sekali per siklus.
         $schedule->command('reminders:send')
-            ->dailyAt('21:08')
+            ->dailyAt('21:53')
             ->withoutOverlapping()
             ->appendOutputTo(storage_path('logs/reminder.log'));
     }
