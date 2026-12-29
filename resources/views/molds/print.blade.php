@@ -27,8 +27,11 @@
         .sub  { margin: 3px 0 0; font-size: 10px; color: #666; }
         .sum  { margin: 6px 0 10px; padding-bottom: 8px; border-bottom: 2px solid #e8001c; font-size: 10px; font-weight: 700; color: #333; }
 
-        table { width: 100%; border-collapse: collapse; font-size: 6.5px; table-layout: auto; }
-        th, td { border: 1px solid #ddd; padding: 3px 3px; vertical-align: middle; word-break: break-word; }
+        /* Lebar kolom dikunci supaya tabel selalu muat di kertas */
+        table { width: 100%; border-collapse: collapse; font-size: 6.5px; table-layout: fixed; }
+        th, td { border: 1px solid #ddd; padding: 3px 2px; vertical-align: middle; }
+        td { overflow-wrap: anywhere; }
+        th { word-break: normal; overflow-wrap: normal; hyphens: none; line-height: 1.2; }
         thead { display: table-header-group; }
         tr { page-break-inside: avoid; }
         thead th { background: #e60012; color: #fff; text-align: center; font-weight: 700; }
@@ -37,7 +40,7 @@
         .b { font-weight: 700; }
         .nw { white-space: nowrap; }
 
-        .badge { display: inline-block; padding: 2px 6px; border-radius: 999px; font-weight: 700; font-size: 6.5px; }
+        .badge { display: inline-block; padding: 1px 4px; border-radius: 999px; font-weight: 700; font-size: 6.5px; white-space: nowrap; }
         .badge-expired { background: #fdecee; color: #c0001a; }
         .badge-warning { background: #fef3c7; color: #b45309; }
         .badge-normal  { background: #dcfce7; color: #15803d; }
@@ -70,6 +73,30 @@
         </p>
 
         <table>
+            <colgroup>
+                <col style="width:2.2%">  {{-- No --}}
+                <col style="width:3.6%">  {{-- No Mold --}}
+                <col style="width:8%">    {{-- Part name --}}
+                <col style="width:8%">    {{-- Part no --}}
+                <col style="width:4.6%">  {{-- Customer --}}
+                <col style="width:4%">    {{-- Project --}}
+                <col style="width:3.8%">  {{-- Kategori --}}
+                <col style="width:4.4%">  {{-- Name Tag KMI --}}
+                <col style="width:6.5%">  {{-- Spec --}}
+                <col style="width:4.6%">  {{-- Tipe --}}
+                <col style="width:3.6%">  {{-- Lokasi --}}
+                <col style="width:4.2%">  {{-- Lokasi per tahun expired --}}
+                <col style="width:3.6%">  {{-- Kebutuhan --}}
+                <col style="width:5.5%">  {{-- Supplier --}}
+                <col style="width:5%">    {{-- Penggantian terakhir --}}
+                <col style="width:3.2%">  {{-- Frekuensi --}}
+                <col style="width:3.2%">  {{-- Satuan frekuensi --}}
+                <col style="width:3.2%">  {{-- Lead time --}}
+                <col style="width:3.2%">  {{-- Satuan lead time --}}
+                <col style="width:5%">    {{-- Jatuh tempo --}}
+                <col style="width:6.4%">  {{-- Sisa waktu --}}
+                <col style="width:4.2%">  {{-- Status --}}
+            </colgroup>
             <thead>
                 {{-- Urutan kolom sama dengan Excel (template, impor, dan unduh) --}}
                 <tr>
@@ -128,7 +155,7 @@
                         <td class="c">{{ $mold->lead_time_value }}</td>
                         <td class="c">{{ \App\Models\Mold::UNITS[$mold->lead_time_unit] ?? $mold->lead_time_unit }}</td>
                         <td class="c nw">{{ $mold->next_due_date->format('d/m/Y') }}</td>
-                        <td class="nw">{{ $days < 0 ? 'Terlambat ' . abs($days) . ' hari' : $days . ' hari lagi' }}</td>
+                        <td>{{ $days < 0 ? 'Terlambat ' . abs($days) . ' hari' : $days . ' hari lagi' }}</td>
                         <td class="c"><span class="badge badge-{{ $mold->status }}">{{ $mold->status_label }}</span></td>
                     </tr>
                 @empty
